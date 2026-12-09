@@ -155,8 +155,9 @@ Create a new hasher. Optionally provide the last hash from an existing chain to 
 | `hash_record(record: T)` | `str` | Hash a record and link it to the chain |
 | `hash_batch(records: list[T])` | `str` | Hash a batch and compute Merkle root |
 | `compute_merkle_root(hashes: list[str])` | `str` | Static: compute Merkle root from hashes |
-| `verify_chain(records: list[T])` | `tuple[bool, list[dict]]` | Static: verify chain continuity |
-| `verify_batch(records: list[T])` | `tuple[bool, str, str]` | Static: verify batch Merkle root |
+| `content_hash(record)` | `str` | Static: recompute the SHA-256 of a record's current content |
+| `verify_chain(records: list[T], verify_content=True)` | `tuple[bool, list[dict]]` | Static: recompute each record's hash and check the links. Each break has a `reason` (`content_mismatch` or `prev_hash_mismatch`) |
+| `verify_batch(records: list[T])` | `tuple[bool, str, str]` | Static: recompute the Merkle root from current content and compare it with the stored root |
 
 ## Flexible Record Types
 
@@ -237,6 +238,27 @@ Root = SHA-256(H(AB) + H(CD))
 ```
 
 For odd numbers of hashes, the last hash is carried up unchanged.
+
+## Security model
+
+What verification catches:
+
+- **Edited records.** Both verify functions recompute hashes from
+  `get_hash_content()`, so changing a record after it was hashed is reported
+  as `content_mismatch` (and fails `verify_batch`).
+- **Removed, inserted or reordered records**, as long as the following
+  record's `prev_hash` was not rewritten too (`prev_hash_mismatch`).
+
+What it does not catch on its own:
+
+- A record's hash covers only its own content, not `prev_hash`. Someone who
+  can write to the log can delete a record, fix the next `prev_hash`, and
+  recompute the stored Merkle root, and verification will pass.
+
+To make that detectable, store the latest `last_hash` or each batch's Merkle
+root somewhere the log writer cannot modify: a separate system, a signed
+timestamp, a WORM bucket, or a transparency log. Then compare against it when
+verifying.
 
 ## Continuing an Existing Chain
 
