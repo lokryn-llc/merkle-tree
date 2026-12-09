@@ -46,6 +46,12 @@ data with 0.1.x, or re-hash it into a new chain and anchor the new head.
   `verify_record_inclusion()`: RFC 9162 audit paths, checked against the
   Certificate Transparency reference vectors.
 - `Hasher.leaf_hash()`, `HASH_FORMAT` and `GENESIS`.
+- `Hasher.consistency_proof()` and `verify_consistency()` (RFC 9162).
+- Signed checkpoints: `Checkpoint`, `Signer`, `Verifier`, `open_checkpoint()`
+  and `open_note()`, in the C2SP tlog-checkpoint and signed-note formats with
+  Ed25519. Signing and verifying need the new `sign` extra (`cryptography`).
+- `SPEC.md` for the ledger format, `spec/vectors.json` test vectors, and a Go
+  cross-check (`spec/interop`) that CI runs against them.
 - `verify_chain(..., anchor=GENESIS)`: the hash the first record must
   link to. Lets you verify a segment that continues an earlier chain, which
   previously always reported a break at index 0.

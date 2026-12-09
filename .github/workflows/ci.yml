@@ -48,3 +48,18 @@ jobs:
 
       - name: Check wheel contents
         run: unzip -l dist/*.whl
+
+  interop:
+    name: Go cross-check of spec vectors
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: spec/interop/go.mod
+          cache-dependency-path: spec/interop/go.sum
+
+      - name: Verify spec/vectors.json with golang.org/x/mod/sumdb
+        working-directory: spec/interop
+        run: go run . ../vectors.json

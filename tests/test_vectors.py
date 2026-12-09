@@ -83,3 +83,49 @@ def test_rfc_roots(size: int) -> None:
 def test_rfc_inclusion_paths(index: int, size: int, path: list[str]) -> None:
     assert Hasher.inclusion_proof(LEAVES[:size], index) == path
     assert Hasher.verify_inclusion(LEAVES[index], index, size, path, ROOTS[size])
+
+
+class TestSpecVectors:
+    """spec/vectors.json is current and verifies (Go cross-check: spec/interop)."""
+
+    @staticmethod
+    def _load() -> dict:
+        import json
+        from pathlib import Path
+
+        return json.loads(Path(__file__).parents[1].joinpath("spec/vectors.json").read_text())
+
+    def test_file_matches_generator(self) -> None:
+        import importlib.util
+        from pathlib import Path
+
+        path = Path(__file__).parents[1] / "spec" / "generate_vectors.py"
+        spec = importlib.util.spec_from_file_location("generate_vectors", path)
+        assert spec and spec.loader
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        assert path.with_name("vectors.json").read_text(encoding="utf-8") == module.render()
+
+    def test_vectors_verify(self) -> None:
+        from merkle_tree import GENESIS, Verifier, open_checkpoint
+
+        v = self._load()
+        prev = GENESIS
+        for r in v["records"]:
+            assert r["prev_hash"] == prev
+            assert Hasher.leaf_hash(prev, bytes.fromhex(r["content_hex"])) == r["record_hash"]
+            prev = r["record_hash"]
+        hashes = [r["record_hash"] for r in v["records"]]
+        for size, root in v["roots"].items():
+            assert Hasher.compute_merkle_root(hashes[: int(size)]) == root
+        for p in v["inclusion"]:
+            root = v["roots"][str(p["tree_size"])]
+            leaf = hashes[p["index"]]
+            assert Hasher.verify_inclusion(leaf, p["index"], p["tree_size"], p["path"], root)
+        for p in v["consistency"]:
+            old, new = v["roots"][str(p["old_size"])], v["roots"][str(p["new_size"])]
+            assert Hasher.verify_consistency(p["old_size"], p["new_size"], old, new, p["path"])
+        verifier = Verifier(v["signer"]["vkey"])
+        for c in v["checkpoints"]:
+            cp = open_checkpoint(c["note"], [verifier])
+            assert (cp.origin, cp.size, cp.root) == (v["signer"]["origin"], c["size"], c["root"])

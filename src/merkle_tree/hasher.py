@@ -191,6 +191,79 @@ class Hasher:
         return sn == 0 and r == expected
 
     @staticmethod
+    def consistency_proof(hashes: list[str], old_size: int) -> list[str]:
+        """Proof that the tree over ``hashes[:old_size]`` is a prefix of the tree over ``hashes``.
+
+        RFC 9162 section 2.1.4.1. Lets a verifier holding an old checkpoint
+        confirm that a newer one only appended records. Empty when
+        ``old_size`` is 0 or equals ``len(hashes)``.
+        """
+        n = len(hashes)
+        if not 0 <= old_size <= n:
+            raise IndexError(f"old_size {old_size} out of range for {n} leaves")
+        leaves = [_require_digest(h, f"hashes[{i}]") for i, h in enumerate(hashes)]
+        if old_size in (0, n):
+            return []
+
+        def subproof(m: int, lo: int, hi: int, whole: bool) -> list[bytes]:
+            size = hi - lo
+            if m == size:
+                return [] if whole else [_root(leaves[lo:hi])]
+            k = _split(size)
+            if m <= k:
+                return subproof(m, lo, lo + k, whole) + [_root(leaves[lo + k : hi])]
+            return subproof(m - k, lo + k, hi, False) + [_root(leaves[lo : lo + k])]
+
+        return [p.hex() for p in subproof(old_size, 0, n, True)]
+
+    @staticmethod
+    def verify_consistency(
+        old_size: int, new_size: int, old_root: str, new_root: str, proof: list[str]
+    ) -> bool:
+        """Check a consistency proof (RFC 9162 section 2.1.4.2). Never raises on bad input.
+
+        An empty tree (``old_size`` 0) is consistent with any tree.
+        """
+        if not isinstance(old_size, int) or not isinstance(new_size, int):
+            return False
+        if not 0 <= old_size <= new_size:
+            return False
+        try:
+            path = [_require_digest(p, "proof") for p in proof]
+            new = _require_digest(new_root, "new_root")
+            if old_size == 0:
+                return not path
+            old = _require_digest(old_root, "old_root")
+        except ValueError:
+            return False
+        if old_size == new_size:
+            return not path and old == new
+        if not path:
+            return False
+
+        if old_size & (old_size - 1) == 0:  # exact power of two
+            path = [old, *path]
+        fn, sn = old_size - 1, new_size - 1
+        while fn & 1:
+            fn >>= 1
+            sn >>= 1
+        fr = sr = path[0]
+        for c in path[1:]:
+            if sn == 0:
+                return False
+            if fn & 1 or fn == sn:
+                fr = _node(c, fr)
+                sr = _node(c, sr)
+                while fn and not fn & 1:
+                    fn >>= 1
+                    sn >>= 1
+            else:
+                sr = _node(sr, c)
+            fn >>= 1
+            sn >>= 1
+        return sn == 0 and fr == old and sr == new
+
+    @staticmethod
     def verify_record_inclusion(
         record: HashableRecord, index: int, tree_size: int, proof: list[str], root: str
     ) -> bool:
