@@ -154,9 +154,9 @@ Create a new hasher. Optionally provide the last hash from an existing chain to 
 | `set_last_hash(last_hash: str)` | `None` | Update the chain state |
 | `hash_record(record: T)` | `str` | Hash a record and link it to the chain |
 | `hash_batch(records: list[T])` | `str` | Hash a batch and compute Merkle root |
-| `compute_merkle_root(hashes: list[str])` | `str` | Static: compute Merkle root from hashes |
+| `compute_merkle_root(hashes: list[str])` | `str` | Static: compute Merkle root from lowercase 64-char hex digests (`ValueError` otherwise) |
 | `content_hash(record)` | `str` | Static: recompute the SHA-256 of a record's current content |
-| `verify_chain(records: list[T], verify_content=True)` | `tuple[bool, list[dict]]` | Static: recompute each record's hash and check the links. Each break has a `reason` (`content_mismatch` or `prev_hash_mismatch`) |
+| `verify_chain(records: list[T], verify_content=True, anchor=None)` | `tuple[bool, list[dict]]` | Static: recompute each record's hash and check the links. Each break has a `reason` (`content_mismatch` or `prev_hash_mismatch`). `anchor` is the hash the first record must link to, for verifying a segment that continues an earlier chain |
 | `verify_batch(records: list[T])` | `tuple[bool, str, str]` | Static: recompute the Merkle root from current content and compare it with the stored root |
 
 ## Flexible Record Types
@@ -254,6 +254,16 @@ What it does not catch on its own:
 - A record's hash covers only its own content, not `prev_hash`. Someone who
   can write to the log can delete a record, fix the next `prev_hash`, and
   recompute the stored Merkle root, and verification will pass.
+- For the same reason, two consecutive records with identical content have
+  identical hashes, and deleting one of them needs no other edit.
+- `last_hash` is the hash of the last record's content only, so anchoring it
+  pins the last record, not the history before it. Anchor each batch's
+  Merkle root instead.
+- Leaves and interior nodes are hashed the same way, so a Merkle root alone
+  does not tell you how many leaves it covers. Anchor the record count with
+  the root.
+
+`tests/test_adversarial.py` has a test for each of these.
 
 To make that detectable, store the latest `last_hash` or each batch's Merkle
 root somewhere the log writer cannot modify: a separate system, a signed
@@ -271,6 +281,9 @@ last_hash = db.get_last_record_hash()
 # Continue the chain
 hasher = Hasher(last_hash=last_hash)
 hasher.hash_record(new_entry)  # Links to existing chain
+
+# Verify just the new segment against the record it continues from
+ok, breaks = Hasher.verify_chain(new_entries, anchor=last_hash)
 ```
 
 ## Use Cases
