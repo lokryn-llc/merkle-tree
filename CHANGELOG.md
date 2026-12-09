@@ -16,10 +16,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `verify_batch()` computes the Merkle root from current content and fails
   when a stored `record_hash` no longer matches its record.
 - Every break dict now carries a `reason` key.
+- `compute_merkle_root()` raises `ValueError` unless every input is a
+  lowercase 64-character hex SHA-256 digest. Nodes are built by concatenating
+  hex strings, so variable-width inputs were ambiguous: `["ab", "c"]` and
+  `["a", "bc"]` had the same root.
 
 ### Added
 
 - `Hasher.content_hash()`.
+- `verify_chain(..., anchor=...)`: the `record_hash` the first record must
+  link to. Lets you verify a segment that continues an earlier chain, which
+  previously always reported a break at index 0.
+- Property-based test suite (Hypothesis) and adversarial tests, including
+  strict-xfail tests that pin down the format's known weaknesses.
 - README section on the security model and external anchoring.
 
 ## [0.1.0] - 2024-12-24

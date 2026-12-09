@@ -232,7 +232,7 @@ class TestComputeMerkleRoot:
 
     def test_single_hash(self) -> None:
         """Single hash returns itself as root."""
-        hash_val = "abc123"
+        hash_val = "abc123" + "0" * 58
         assert Hasher.compute_merkle_root([hash_val]) == hash_val
 
     def test_two_hashes(self) -> None:
@@ -258,14 +258,14 @@ class TestComputeMerkleRoot:
 
     def test_deterministic_result(self) -> None:
         """Same input produces same merkle root."""
-        hashes = ["abc", "def", "ghi"]
+        hashes = ["a" * 64, "d" * 64, "e" * 64]
         result1 = Hasher.compute_merkle_root(hashes.copy())
         result2 = Hasher.compute_merkle_root(hashes.copy())
         assert result1 == result2
 
     def test_order_matters(self) -> None:
         """Different order produces different root."""
-        hashes = ["abc", "def", "ghi"]
+        hashes = ["a" * 64, "d" * 64, "e" * 64]
         result1 = Hasher.compute_merkle_root(hashes)
         result2 = Hasher.compute_merkle_root(list(reversed(hashes)))
         assert result1 != result2

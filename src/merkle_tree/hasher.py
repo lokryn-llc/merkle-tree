@@ -1,12 +1,26 @@
 """SHA256 hashing, Merkle tree computation, and hash chain management."""
 
 import hashlib
+import re
 import uuid
 from typing import TypeVar
 
 from .protocols import HashableRecord
 
 T = TypeVar("T", bound=HashableRecord)
+
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def _require_hex_digests(hashes: list[str]) -> None:
+    # Nodes are built by concatenating hex strings, so anything other than a
+    # fixed-width digest makes concatenation ambiguous: ["ab", "c"] and
+    # ["a", "bc"] would produce the same root.
+    for i, h in enumerate(hashes):
+        if not isinstance(h, str) or not _HEX64.fullmatch(h):
+            raise ValueError(
+                f"hashes[{i}] is not a lowercase 64-character hex SHA-256 digest: {h!r}"
+            )
 
 
 class Hasher:
@@ -58,9 +72,15 @@ class Hasher:
 
     @staticmethod
     def compute_merkle_root(hashes: list[str]) -> str:
-        """Compute Merkle root from a list of hashes."""
+        """Compute Merkle root from a list of hashes.
+
+        Each hash must be a lowercase 64-character hex SHA-256 digest, as
+        returned by ``hash_record`` or ``content_hash``; anything else raises
+        ``ValueError``.
+        """
         if not hashes:
             return ""
+        _require_hex_digests(hashes)
         if len(hashes) == 1:
             return hashes[0]
 
@@ -82,7 +102,9 @@ class Hasher:
         return hashlib.sha256(record.get_hash_content()).hexdigest()
 
     @staticmethod
-    def verify_chain(records: list[T], verify_content: bool = True) -> tuple[bool, list[dict]]:
+    def verify_chain(
+        records: list[T], verify_content: bool = True, anchor: str | None = None
+    ) -> tuple[bool, list[dict]]:
         """Verify hash chain continuity and, by default, each record's content.
 
         Every break has a ``reason``:
@@ -94,6 +116,12 @@ class Hasher:
 
         Pass ``verify_content=False`` to check only the links, which was the
         only check before 0.2.0.
+
+        ``anchor`` is the ``record_hash`` the first record must link to. Pass
+        it when verifying a segment that continues an earlier chain (a
+        ``Hasher(last_hash=...)`` resume), or to detect records removed from
+        the front of a chain. Without it, the first record must be a genesis
+        record, whose ``prev_hash`` equals its own ``record_hash``.
         """
         if not records:
             return True, []
@@ -111,7 +139,12 @@ class Hasher:
                             "actual_record_hash": actual,
                         }
                     )
-            expected = record.record_hash if i == 0 else records[i - 1].record_hash
+            if i > 0:
+                expected = records[i - 1].record_hash
+            elif anchor is not None:
+                expected = anchor
+            else:
+                expected = record.record_hash
             if record.prev_hash != expected:
                 breaks.append(
                     {
