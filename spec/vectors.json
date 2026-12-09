@@ -1,0 +1,211 @@
+{
+  "format": 1,
+  "description": "Lokryn ledger format test vectors; see SPEC.md",
+  "records": [
+    {
+      "content_hex": "656e7472792030",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "record_hash": "783e270bbc0dc7e00d3c685bfdfc6850db437a91828f25d4b95ed228f7af1860"
+    },
+    {
+      "content_hex": "656e7472792031",
+      "prev_hash": "783e270bbc0dc7e00d3c685bfdfc6850db437a91828f25d4b95ed228f7af1860",
+      "record_hash": "5f0d989f62eb16ebf1c426a91b9e222b8f8b48ba3ac5a979a011dc9118d107c6"
+    },
+    {
+      "content_hex": "656e7472792032",
+      "prev_hash": "5f0d989f62eb16ebf1c426a91b9e222b8f8b48ba3ac5a979a011dc9118d107c6",
+      "record_hash": "76143a39d6e7640728436ef15c98b05bc51a7365507e793ca7bf5a39cb277612"
+    },
+    {
+      "content_hex": "656e7472792033",
+      "prev_hash": "76143a39d6e7640728436ef15c98b05bc51a7365507e793ca7bf5a39cb277612",
+      "record_hash": "a43b936379947c47cb8844c91f39ceee3edd8ca407f0d5e24c63ec1dcae29760"
+    },
+    {
+      "content_hex": "656e7472792034",
+      "prev_hash": "a43b936379947c47cb8844c91f39ceee3edd8ca407f0d5e24c63ec1dcae29760",
+      "record_hash": "a63f648e23e9c15939f9ee42ad054119f4fccb3aa1077a7764d1a51ac3e2b69a"
+    },
+    {
+      "content_hex": "656e7472792035",
+      "prev_hash": "a63f648e23e9c15939f9ee42ad054119f4fccb3aa1077a7764d1a51ac3e2b69a",
+      "record_hash": "f8f8bbf10ad9a0b868175ce1e1828938aa6e067ea72538f0d073f3096fc3ccc6"
+    },
+    {
+      "content_hex": "656e7472792036",
+      "prev_hash": "f8f8bbf10ad9a0b868175ce1e1828938aa6e067ea72538f0d073f3096fc3ccc6",
+      "record_hash": "bd7945ac2c577d2c56ba6a317c60b3d400e30635424921a2bda3b7bf761b4ae8"
+    },
+    {
+      "content_hex": "656e7472792037",
+      "prev_hash": "bd7945ac2c577d2c56ba6a317c60b3d400e30635424921a2bda3b7bf761b4ae8",
+      "record_hash": "4846e783acbf9c41b59a6536b9adb0f335ea1f61edf729b9c671785d66de3b45"
+    },
+    {
+      "content_hex": "656e7472792038",
+      "prev_hash": "4846e783acbf9c41b59a6536b9adb0f335ea1f61edf729b9c671785d66de3b45",
+      "record_hash": "f6f5de8f69bc2009dbbee8432c87b5509fbf981153a53fef0c2965fe7af41a19"
+    },
+    {
+      "content_hex": "656e7472792039",
+      "prev_hash": "f6f5de8f69bc2009dbbee8432c87b5509fbf981153a53fef0c2965fe7af41a19",
+      "record_hash": "06cdb1e9ce722379eda042b4a6ce115210ebb28ab1b9c152f3c9c96cd01dd143"
+    },
+    {
+      "content_hex": "",
+      "prev_hash": "06cdb1e9ce722379eda042b4a6ce115210ebb28ab1b9c152f3c9c96cd01dd143",
+      "record_hash": "785284fcf9c7466acc07ccba453d631fdb24c8d9e982609088369c15f7eb626c"
+    },
+    {
+      "content_hex": "656e7472792030",
+      "prev_hash": "785284fcf9c7466acc07ccba453d631fdb24c8d9e982609088369c15f7eb626c",
+      "record_hash": "4f76e20d8a56d039dd24f1ff15776d72bbbc1010aba5d59c916cc48232901d8d"
+    }
+  ],
+  "roots": {
+    "1": "783e270bbc0dc7e00d3c685bfdfc6850db437a91828f25d4b95ed228f7af1860",
+    "2": "d2f30d51f9b9236363b92b55ae8c6bbda7c537fc38483bef235d5244746e7504",
+    "3": "dd03bb8fc3805ad7416c9d3c0290b6c0d5bc6cdebaea71f19857ad09fdf4a154",
+    "4": "24599d834b781745c09bfec5cabe4e2eaa22139d9ce71516ebc118f44c923055",
+    "5": "3e691444bee99bbd7e22d48f87824eea58397d706abe6ab6e82463c5b2f5efaa",
+    "6": "907d130a710083722c7a37b27422be8b9142f5a286ee7babb4ea75fbca725222",
+    "7": "9ec172ac2a78411e6569228cb8df6724e0d8c4b75c2641d6976252e11a6aa724",
+    "8": "31022f35fa28d4ebcc9cf57a3c840a5941bb9e114d163331c51caed007194002",
+    "9": "484197bddd9db138fbf374572f16e8f6c76d47090cfccb15e0f232dcaea013f8",
+    "10": "1c2521dfb802dc21cac30780b3862087c13d7a1cc8a151f3b402611c203e4528",
+    "11": "be41c23931346c30910a45c8c37df61493089f7bb2ae20726da72ab507b0f2ca",
+    "12": "d9c299f31baaca236c39b770b9d1940b9ef0d20bd063331ca849de809a013317"
+  },
+  "inclusion": [
+    {
+      "index": 0,
+      "tree_size": 1,
+      "path": []
+    },
+    {
+      "index": 0,
+      "tree_size": 12,
+      "path": [
+        "5f0d989f62eb16ebf1c426a91b9e222b8f8b48ba3ac5a979a011dc9118d107c6",
+        "eff7a21bcd39fa1be3d030a007f8866fb5dddb29392d074e0922ff5c60cafbdf",
+        "cb317f9cf17b331118e343e537d47f3d9a0fd2b68048a8ef326395aabd69f7be",
+        "aa51d2899b55fcfeb7a070e6c83bbdfce038541286b2cb6e2f896c7edcbf2522"
+      ]
+    },
+    {
+      "index": 5,
+      "tree_size": 12,
+      "path": [
+        "a63f648e23e9c15939f9ee42ad054119f4fccb3aa1077a7764d1a51ac3e2b69a",
+        "29394e114a3d0f3ab9c8421e57d96eb3442eef87ceb69838e2aa533e7362c055",
+        "24599d834b781745c09bfec5cabe4e2eaa22139d9ce71516ebc118f44c923055",
+        "aa51d2899b55fcfeb7a070e6c83bbdfce038541286b2cb6e2f896c7edcbf2522"
+      ]
+    },
+    {
+      "index": 11,
+      "tree_size": 12,
+      "path": [
+        "785284fcf9c7466acc07ccba453d631fdb24c8d9e982609088369c15f7eb626c",
+        "c8bc2e3065668cffc17419d5ecc37a8fece643387134fe14349f7bed3d51c72e",
+        "31022f35fa28d4ebcc9cf57a3c840a5941bb9e114d163331c51caed007194002"
+      ]
+    },
+    {
+      "index": 6,
+      "tree_size": 7,
+      "path": [
+        "34c6b27cdbc361e357faa30257b9fb69f508b569b951f06ece2331c0d3c62ddf",
+        "24599d834b781745c09bfec5cabe4e2eaa22139d9ce71516ebc118f44c923055"
+      ]
+    },
+    {
+      "index": 3,
+      "tree_size": 5,
+      "path": [
+        "76143a39d6e7640728436ef15c98b05bc51a7365507e793ca7bf5a39cb277612",
+        "d2f30d51f9b9236363b92b55ae8c6bbda7c537fc38483bef235d5244746e7504",
+        "a63f648e23e9c15939f9ee42ad054119f4fccb3aa1077a7764d1a51ac3e2b69a"
+      ]
+    }
+  ],
+  "consistency": [
+    {
+      "old_size": 1,
+      "new_size": 12,
+      "path": [
+        "5f0d989f62eb16ebf1c426a91b9e222b8f8b48ba3ac5a979a011dc9118d107c6",
+        "eff7a21bcd39fa1be3d030a007f8866fb5dddb29392d074e0922ff5c60cafbdf",
+        "cb317f9cf17b331118e343e537d47f3d9a0fd2b68048a8ef326395aabd69f7be",
+        "aa51d2899b55fcfeb7a070e6c83bbdfce038541286b2cb6e2f896c7edcbf2522"
+      ]
+    },
+    {
+      "old_size": 4,
+      "new_size": 12,
+      "path": [
+        "cb317f9cf17b331118e343e537d47f3d9a0fd2b68048a8ef326395aabd69f7be",
+        "aa51d2899b55fcfeb7a070e6c83bbdfce038541286b2cb6e2f896c7edcbf2522"
+      ]
+    },
+    {
+      "old_size": 6,
+      "new_size": 12,
+      "path": [
+        "34c6b27cdbc361e357faa30257b9fb69f508b569b951f06ece2331c0d3c62ddf",
+        "29394e114a3d0f3ab9c8421e57d96eb3442eef87ceb69838e2aa533e7362c055",
+        "24599d834b781745c09bfec5cabe4e2eaa22139d9ce71516ebc118f44c923055",
+        "aa51d2899b55fcfeb7a070e6c83bbdfce038541286b2cb6e2f896c7edcbf2522"
+      ]
+    },
+    {
+      "old_size": 7,
+      "new_size": 12,
+      "path": [
+        "bd7945ac2c577d2c56ba6a317c60b3d400e30635424921a2bda3b7bf761b4ae8",
+        "4846e783acbf9c41b59a6536b9adb0f335ea1f61edf729b9c671785d66de3b45",
+        "34c6b27cdbc361e357faa30257b9fb69f508b569b951f06ece2331c0d3c62ddf",
+        "24599d834b781745c09bfec5cabe4e2eaa22139d9ce71516ebc118f44c923055",
+        "aa51d2899b55fcfeb7a070e6c83bbdfce038541286b2cb6e2f896c7edcbf2522"
+      ]
+    },
+    {
+      "old_size": 3,
+      "new_size": 7,
+      "path": [
+        "76143a39d6e7640728436ef15c98b05bc51a7365507e793ca7bf5a39cb277612",
+        "a43b936379947c47cb8844c91f39ceee3edd8ca407f0d5e24c63ec1dcae29760",
+        "d2f30d51f9b9236363b92b55ae8c6bbda7c537fc38483bef235d5244746e7504",
+        "0b47d517b9a54ea4fe97769dbfb787fd5793efae6badc5bb876193cd2323ab0e"
+      ]
+    },
+    {
+      "old_size": 5,
+      "new_size": 5,
+      "path": []
+    }
+  ],
+  "signer": {
+    "origin": "lokryn.com/spec-vectors",
+    "ed25519_private_key_hex": "bdd222cddbd386279fe9019438196a691f70032bbe37249b0eca14c71ceefec4",
+    "vkey": "lokryn.com/spec-vectors+20b53137+Ac5VRBlSwHPTcZD4fq21D8iBxcLU7qEmbgKYk0TBcanj"
+  },
+  "checkpoints": [
+    {
+      "size": 0,
+      "root": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "note": "lokryn.com/spec-vectors\n0\n47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=\n\n— lokryn.com/spec-vectors ILUxN6nr+GeTsAELGnyL0015w63dOMtl57vqvPevaxwfOMinsUCJtcHGWerUWnHZuqvS5FMLDxe+JTErVw2jOHxO7w8=\n"
+    },
+    {
+      "size": 7,
+      "root": "9ec172ac2a78411e6569228cb8df6724e0d8c4b75c2641d6976252e11a6aa724",
+      "note": "lokryn.com/spec-vectors\n7\nnsFyrCp4QR5laSKMuN9nJODYxLdcJkHWl2JS4RpqpyQ=\n\n— lokryn.com/spec-vectors ILUxNxSmF9aZ2h07D2l+WS/0er7PBH5D35d5L3e+xyGGbc2eIDL+qSVrPE2g6c6Qe2CIjy5cjQ13IO5dQNBaQNxnFgM=\n"
+    },
+    {
+      "size": 12,
+      "root": "d9c299f31baaca236c39b770b9d1940b9ef0d20bd063331ca849de809a013317",
+      "note": "lokryn.com/spec-vectors\n12\n2cKZ8xuqyiNsObdwudGUC57w0gvQYzMcqEnegJoBMxc=\n\n— lokryn.com/spec-vectors ILUxN6yXxW8dK8zx4+8jXHHD6L+DH2jKsjzOfgSwObVlGm+RpzPtI9WaBaj2w8kffMdat/MnLpb3CVHYpUsay8Qp2Ak=\n"
+    }
+  ]
+}

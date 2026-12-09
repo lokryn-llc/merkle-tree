@@ -6,7 +6,8 @@ Merkle tree and hash chain utilities for immutable audit logs.
 
 - **Hash Chaining**: Link records together with SHA-256 hashes to create tamper-evident chains
 - **Merkle Trees**: RFC 9162 (Certificate Transparency) trees with leaf/node domain separation
-- **Inclusion Proofs**: Prove one record is in a batch with a logarithmic-size proof
+- **Inclusion and Consistency Proofs**: Prove one record is in a sealed log, and that a log only grew by appending
+- **Signed Checkpoints**: C2SP tlog-checkpoint notes with Ed25519, verifiable by standard transparency-log tools
 - **Batch Processing**: Process multiple records as a batch with automatic sequencing
 - **Chain Verification**: Detect tampering by verifying hash chain integrity
 - **Protocol-Based**: Flexible design using Python protocols for easy integration
@@ -160,6 +161,8 @@ Create a new hasher. Optionally provide the last hash from an existing chain to 
 | `inclusion_proof(hashes, index)` | `list[str]` | Static: RFC 9162 audit path for `hashes[index]` |
 | `verify_inclusion(leaf_hash, index, tree_size, proof, root)` | `bool` | Static: check an audit path for a trusted leaf hash |
 | `verify_record_inclusion(record, index, tree_size, proof, root)` | `bool` | Static: same, recomputing the leaf from the record |
+| `consistency_proof(hashes, old_size)` | `list[str]` | Static: RFC 9162 proof that the first `old_size` leaves are a prefix |
+| `verify_consistency(old_size, new_size, old_root, new_root, proof)` | `bool` | Static: check a consistency proof |
 | `leaf_hash(prev_hash, content)` | `str` | Static: `SHA-256(0x00 \|\| prev_hash \|\| content)` |
 | `content_hash(record)` | `str` | Static: recompute a record's hash from its stored `prev_hash` and current content |
 | `verify_chain(records: list[T], verify_content=True, anchor=GENESIS)` | `tuple[bool, list[dict]]` | Static: recompute each record's hash and check the links. Each break has a `reason` (`content_mismatch` or `prev_hash_mismatch`). `anchor` is the hash the first record must link to: `GENESIS` for a whole chain, or the hash a segment continues from |
@@ -274,6 +277,39 @@ A proof is at most `ceil(log2(n))` hashes (17 for a 100,000-record batch).
 `prev_hash`; `verify_inclusion` takes a leaf hash you already trust. Take the
 root and the batch size from the same trusted place: a proof can also check
 out against the same root at a different size.
+
+## Signed Checkpoints
+
+A checkpoint commits to the whole log at one size, signed in the
+[C2SP](https://c2sp.org/tlog-checkpoint) format that transparency-log tools
+already verify. Signing needs the `sign` extra:
+
+```bash
+pip install "lokryn-merkle-tree[sign]"
+```
+
+```python
+from merkle_tree import Checkpoint, Hasher, Signer, Verifier, open_checkpoint
+
+signer = Signer("lokryn.com/pipe-audit/acme/orders", private_key_bytes)  # 32-byte Ed25519 seed
+note = signer.sign(Checkpoint.from_hashes(signer.name, hashes))           # publish this
+vkey = signer.verifier_key()                                              # give this to auditors
+
+# An auditor with yesterday's and today's notes:
+v = Verifier(vkey)
+day1, day2 = open_checkpoint(note1, [v]), open_checkpoint(note2, [v])
+
+# Entry 1,204 is in yesterday's seal
+proof = Hasher.inclusion_proof(hashes[: day1.size], 1204)
+assert Hasher.verify_record_inclusion(record_1204, 1204, day1.size, proof, day1.root)
+
+# Today's log only appended to yesterday's
+proof = Hasher.consistency_proof(hashes, day1.size)
+assert Hasher.verify_consistency(day1.size, day2.size, day1.root, day2.root, proof)
+```
+
+The full format, with test vectors for other implementations, is in
+[SPEC.md](SPEC.md).
 
 ## Security model
 
