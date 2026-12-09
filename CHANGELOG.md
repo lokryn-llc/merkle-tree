@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-12-09
 
 ### Hash format 1 (breaking)
 
@@ -76,4 +76,5 @@ data with 0.1.x, or re-hash it into a new chain and anchor the new head.
 - Full type hint support with `py.typed` marker (PEP 561)
 - Comprehensive test suite with 63 tests covering unit and integration scenarios
 
+[0.2.0]: https://github.com/lokryn-llc/merkle-tree/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lokryn-llc/merkle-tree/releases/tag/v0.1.0
