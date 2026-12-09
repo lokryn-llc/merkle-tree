@@ -317,10 +317,11 @@ class TestVerifyChain:
         record = SampleRecord(data="test")
         record.record_hash = "abc123"
         record.prev_hash = "different"
-        valid, breaks = Hasher.verify_chain([record])
+        valid, breaks = Hasher.verify_chain([record], verify_content=False)
         assert valid is False
         assert len(breaks) == 1
         assert breaks[0]["record_index"] == 0
+        assert breaks[0]["reason"] == "prev_hash_mismatch"
 
     def test_broken_chain_middle(self, hasher: Hasher) -> None:
         """Broken chain in middle is detected."""
@@ -387,7 +388,8 @@ class TestVerifyBatch:
         sample_records[1].record_hash = "tampered_hash"
         valid, stored, computed = Hasher.verify_batch(sample_records)
         assert valid is False
-        assert stored != computed
+        # Content is intact, so the roots agree; the stored hash field is what changed.
+        assert stored == computed
 
     def test_tampered_merkle_root_invalidates_batch(
         self, hasher: Hasher, sample_records: list[SampleRecord]
@@ -482,3 +484,52 @@ class TestEdgeCases:
         record = SampleRecord(data="line1\nline2\ttab\r\nwindows")
         result = hasher.hash_record(record)
         assert len(result) == 64
+
+
+class TestContentVerification:
+    """verify_chain and verify_batch recompute hashes from record content."""
+
+    def test_edited_content_breaks_chain(
+        self, hasher: Hasher, sample_records: list[SampleRecord]
+    ) -> None:
+        for record in sample_records:
+            hasher.hash_record(record)
+        sample_records[1].data = "edited after hashing"
+        valid, breaks = Hasher.verify_chain(sample_records)
+        assert valid is False
+        assert [(b["record_index"], b["reason"]) for b in breaks] == [(1, "content_mismatch")]
+
+    def test_rehashed_record_breaks_next_link(
+        self, hasher: Hasher, sample_records: list[SampleRecord]
+    ) -> None:
+        """Editing content and recomputing its hash still breaks the next link."""
+        for record in sample_records:
+            hasher.hash_record(record)
+        sample_records[1].data = "edited after hashing"
+        sample_records[1].record_hash = Hasher.content_hash(sample_records[1])
+        valid, breaks = Hasher.verify_chain(sample_records)
+        assert valid is False
+        assert [(b["record_index"], b["reason"]) for b in breaks] == [(2, "prev_hash_mismatch")]
+
+    def test_removed_record_breaks_chain(
+        self, hasher: Hasher, sample_records: list[SampleRecord]
+    ) -> None:
+        for record in sample_records:
+            hasher.hash_record(record)
+        del sample_records[1]
+        valid, breaks = Hasher.verify_chain(sample_records)
+        assert valid is False
+        assert breaks[0]["reason"] == "prev_hash_mismatch"
+
+    def test_edited_content_breaks_batch(
+        self, hasher: Hasher, sample_records: list[SampleRecord]
+    ) -> None:
+        hasher.hash_batch(sample_records)
+        sample_records[0].data = "edited after hashing"
+        valid, stored, computed = Hasher.verify_batch(sample_records)
+        assert valid is False
+        assert stored != computed
+
+    def test_content_hash_matches_hash_record(self, hasher: Hasher) -> None:
+        record = SampleRecord(data="x")
+        assert hasher.hash_record(record) == Hasher.content_hash(record)

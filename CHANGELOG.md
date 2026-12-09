@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - Unreleased
+
+### Changed
+
+- `verify_chain()` now recomputes each record's hash from its content and
+  reports `content_mismatch` breaks. Before this, a record whose content was
+  edited after hashing still verified. Pass `verify_content=False` for the old
+  links-only check.
+- `verify_batch()` computes the Merkle root from current content and fails
+  when a stored `record_hash` no longer matches its record.
+- Every break dict now carries a `reason` key.
+
+### Added
+
+- `Hasher.content_hash()`.
+- README section on the security model and external anchoring.
+
 ## [0.1.0] - 2024-12-24
 
 ### Added

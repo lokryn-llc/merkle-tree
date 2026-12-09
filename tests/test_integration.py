@@ -154,9 +154,19 @@ class TestAuditLogWorkflow:
         original_action = entries[0].action
         entries[0].action = "CREATE"  # Tampered!
 
-        # Chain verification still passes (only checks prev_hash links)
-        chain_valid, _ = Hasher.verify_chain(entries)
-        assert chain_valid  # Chain links are intact
+        # Chain verification recomputes content and catches the edit
+        chain_valid, breaks = Hasher.verify_chain(entries)
+        assert not chain_valid
+        assert breaks[0]["record_index"] == 0
+        assert breaks[0]["reason"] == "content_mismatch"
+
+        # The links alone are still intact
+        links_valid, _ = Hasher.verify_chain(entries, verify_content=False)
+        assert links_valid
+
+        # The batch root no longer matches either
+        batch_valid, _, _ = Hasher.verify_batch(entries)
+        assert not batch_valid
 
         # But re-hashing reveals tampering
         recomputed_hash = Hasher().hash_record(

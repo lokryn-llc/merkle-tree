@@ -77,37 +77,60 @@ class Hasher:
         return current_level[0]
 
     @staticmethod
-    def verify_chain(records: list[T]) -> tuple[bool, list[dict]]:
-        """Verify hash chain continuity."""
+    def content_hash(record: HashableRecord) -> str:
+        """Recompute the SHA-256 of a record's current content."""
+        return hashlib.sha256(record.get_hash_content()).hexdigest()
+
+    @staticmethod
+    def verify_chain(records: list[T], verify_content: bool = True) -> tuple[bool, list[dict]]:
+        """Verify hash chain continuity and, by default, each record's content.
+
+        Every break has a ``reason``:
+
+        * ``"content_mismatch"``: the record's content no longer hashes to its
+          stored ``record_hash`` (the record was edited after hashing).
+        * ``"prev_hash_mismatch"``: ``prev_hash`` does not point at the previous
+          record's ``record_hash`` (a record was removed, reordered or inserted).
+
+        Pass ``verify_content=False`` to check only the links, which was the
+        only check before 0.2.0.
+        """
         if not records:
             return True, []
 
         breaks: list[dict] = []
         for i, record in enumerate(records):
-            if i == 0:
-                if record.prev_hash != record.record_hash:
+            if verify_content:
+                actual = Hasher.content_hash(record)
+                if actual != record.record_hash:
                     breaks.append(
                         {
                             "record_index": i,
-                            "expected_prev_hash": record.record_hash,
-                            "actual_prev_hash": record.prev_hash,
+                            "reason": "content_mismatch",
+                            "expected_record_hash": record.record_hash,
+                            "actual_record_hash": actual,
                         }
                     )
-            else:
-                expected = records[i - 1].record_hash
-                if record.prev_hash != expected:
-                    breaks.append(
-                        {
-                            "record_index": i,
-                            "expected_prev_hash": expected,
-                            "actual_prev_hash": record.prev_hash,
-                        }
-                    )
+            expected = record.record_hash if i == 0 else records[i - 1].record_hash
+            if record.prev_hash != expected:
+                breaks.append(
+                    {
+                        "record_index": i,
+                        "reason": "prev_hash_mismatch",
+                        "expected_prev_hash": expected,
+                        "actual_prev_hash": record.prev_hash,
+                    }
+                )
         return len(breaks) == 0, breaks
 
     @staticmethod
     def verify_batch(records: list[T]) -> tuple[bool, str, str]:
-        """Verify batch Merkle root."""
+        """Verify a batch's Merkle root against the records' current content.
+
+        The computed root is built from freshly recomputed content hashes, so
+        editing any record's content (even without touching its stored
+        ``record_hash``) makes the batch fail verification.
+        """
         if not records:
             return True, "", ""
 
@@ -117,6 +140,9 @@ class Hasher:
                 stored_root = record.batch_merkle_root
                 break
 
-        hashes = [r.record_hash for r in records]
+        hashes = [Hasher.content_hash(r) for r in records]
         computed_root = Hasher.compute_merkle_root(hashes)
-        return stored_root == computed_root, stored_root, computed_root
+        # A stored record_hash that no longer matches its content is tampering
+        # too, even when the root itself still lines up.
+        stored_hashes_ok = all(r.record_hash == h for r, h in zip(records, hashes, strict=True))
+        return stored_root == computed_root and stored_hashes_ok, stored_root, computed_root

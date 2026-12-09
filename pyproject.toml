@@ -1,6 +1,6 @@
 [project]
 name = "lokryn-merkle-tree"
-version = "0.1.0"
+version = "0.2.0"
 description = "Merkle tree and hash chain utilities for immutable audit logs"
 readme = "README.md"
 license = "MIT"
