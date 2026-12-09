@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.0] - Unreleased
 
+### Hash format 1 (breaking)
+
+Hashes produced by 0.1.x (format 0) don't verify under 0.2.0. Re-verify old
+data with 0.1.x, or re-hash it into a new chain and anchor the new head.
+
+- `record_hash = SHA-256(0x00 || prev_hash || content)`. Format 0 hashed
+  content only, so deleting a record and fixing one `prev_hash` went
+  undetected, identical consecutive records had identical hashes, and
+  `last_hash` committed to nothing before the last record.
+- The first record's `prev_hash` is `GENESIS` (64 zeros) instead of its own
+  hash.
+- Merkle interior nodes are `SHA-256(0x01 || left || right)` over raw bytes
+  (RFC 9162). Format 0 hashed concatenated hex with no leaf/node separation,
+  so a record whose content was two hashes concatenated could stand in for
+  them under the same root.
+- `Hasher(last_hash=...)` and `set_last_hash()` raise `ValueError` unless
+  given `""` or a lowercase 64-char hex digest.
+
 ### Changed
 
 - `verify_chain()` now recomputes each record's hash from its content and
@@ -24,7 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `Hasher.content_hash()`.
-- `verify_chain(..., anchor=...)`: the `record_hash` the first record must
+- `Hasher.inclusion_proof()`, `verify_inclusion()` and
+  `verify_record_inclusion()`: RFC 9162 audit paths, checked against the
+  Certificate Transparency reference vectors.
+- `Hasher.leaf_hash()`, `HASH_FORMAT` and `GENESIS`.
+- `verify_chain(..., anchor=GENESIS)`: the hash the first record must
   link to. Lets you verify a segment that continues an earlier chain, which
   previously always reported a break at index 0.
 - Property-based test suite (Hypothesis) and adversarial tests, including

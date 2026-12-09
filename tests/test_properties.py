@@ -11,7 +11,7 @@ import pytest
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
-from merkle_tree import Hasher
+from merkle_tree import GENESIS, Hasher
 
 from .conftest import SampleRecord
 
@@ -25,7 +25,7 @@ content_lists = st.lists(contents, min_size=1, max_size=30)
 
 
 def _node(left: str, right: str) -> str:
-    return hashlib.sha256((left + right).encode()).hexdigest()
+    return hashlib.sha256(b"\x01" + bytes.fromhex(left) + bytes.fromhex(right)).hexdigest()
 
 
 def reference_root(hashes: list[str]) -> str:
@@ -148,15 +148,11 @@ class TestChainProperties:
     def test_resumed_segment_verifies_against_its_anchor(
         self, first: list[str], second: list[str]
     ) -> None:
-        # Format 0 quirk: if the segment opens with the same content the chain
-        # ended on, its first record is indistinguishable from a genesis record
-        # (see test_adversarial.TestKnownWeaknesses).
-        assume(second[0] != first[-1])
         head = build_chain(first)
         tail = build_chain(second, last_hash=head[-1].record_hash)
         assert Hasher.verify_chain(head + tail)[0]
         assert Hasher.verify_chain(tail, anchor=head[-1].record_hash) == (True, [])
-        # Without the anchor a continuation is not a genesis segment.
+        # Without the anchor (GENESIS) a continuation is not a whole chain.
         assert not Hasher.verify_chain(tail)[0]
 
     @given(st.lists(contents, min_size=2, max_size=30, unique=True), st.data())
@@ -164,13 +160,36 @@ class TestChainProperties:
         self, contents_: list[str], data: st.DataObject
     ) -> None:
         records = build_chain(contents_)
-        cut = data.draw(st.integers(1, len(records) - 1))
+        cut = data.draw(st.integers(2, len(records) - 1)) if len(records) > 2 else 1
         tail = records[cut:]
         genesis = records[0].record_hash
-        # Even forging tail[0] into a fake genesis record fails against the
-        # real anchor (the chain's genesis link).
-        tail[0].prev_hash = tail[0].record_hash
+        assume(cut > 1)
+        # Relinking tail[0] to the real predecessor without rehashing fails.
+        tail[0].prev_hash = genesis
         assert not Hasher.verify_chain(tail, anchor=genesis)[0]
+        tail[0].prev_hash = GENESIS
+        assert not Hasher.verify_chain(tail)[0]
+
+    @given(content_lists, st.data())
+    def test_head_commits_to_every_record(self, contents_: list[str], data: st.DataObject) -> None:
+        honest = build_chain(contents_)
+        i = data.draw(st.integers(0, len(contents_) - 1))
+        edit = data.draw(st.sampled_from(["change", "delete", "duplicate"]))
+        changed = list(contents_)
+        if edit == "change":
+            new = data.draw(contents)
+            assume(new != changed[i])
+            changed[i] = new
+        elif edit == "delete":
+            assume(len(changed) > 1)
+            del changed[i]
+        else:
+            changed.insert(i, changed[i])
+        # Rehashing everything after the edit is the strongest keyless attack;
+        # it passes verify_chain but can't reproduce the chain head.
+        rewritten = build_chain(changed)
+        assert Hasher.verify_chain(rewritten)[0]
+        assert rewritten[-1].record_hash != honest[-1].record_hash
 
 
 class TestBatchProperties:
@@ -213,3 +232,77 @@ class TestBatchProperties:
         Hasher().hash_batch(records)
         i = data.draw(st.integers(0, len(records) - 1))
         assert not Hasher.verify_batch(records[:i] + records[i + 1 :])[0]
+
+
+class TestInclusionProofProperties:
+    @given(leaf_lists, st.data())
+    def test_every_leaf_has_a_valid_proof(self, leaves: list[str], data: st.DataObject) -> None:
+        root = Hasher.compute_merkle_root(leaves)
+        i = data.draw(st.integers(0, len(leaves) - 1))
+        proof = Hasher.inclusion_proof(leaves, i)
+        assert len(proof) <= (len(leaves) - 1).bit_length()
+        assert Hasher.verify_inclusion(leaves[i], i, len(leaves), proof, root)
+
+    @given(st.integers(1, 70))
+    def test_all_leaves_all_sizes(self, n: int) -> None:
+        leaves = [hashlib.sha256(str(i).encode()).hexdigest() for i in range(n)]
+        root = Hasher.compute_merkle_root(leaves)
+        for i in range(n):
+            assert Hasher.verify_inclusion(leaves[i], i, n, Hasher.inclusion_proof(leaves, i), root)
+
+    @given(st.lists(digests, min_size=2, max_size=70, unique=True), st.data())
+    def test_tampered_proofs_fail(self, leaves: list[str], data: st.DataObject) -> None:
+        n = len(leaves)
+        root = Hasher.compute_merkle_root(leaves)
+        i = data.draw(st.integers(0, n - 1))
+        proof = Hasher.inclusion_proof(leaves, i)
+        other = data.draw(st.integers(0, n - 1).filter(lambda j: j != i))
+
+        assert not Hasher.verify_inclusion(leaves[other], i, n, proof, root)
+        assert not Hasher.verify_inclusion(leaves[i], other, n, proof, root)
+        assert not Hasher.verify_inclusion(leaves[i], i, n, proof, leaves[other])
+        if proof:
+            k = data.draw(st.integers(0, len(proof) - 1))
+            bad = proof[:k] + [data.draw(digests.filter(lambda d: d != proof[k]))] + proof[k + 1 :]
+            assert not Hasher.verify_inclusion(leaves[i], i, n, bad, root)
+            assert not Hasher.verify_inclusion(leaves[i], i, n, proof[:-1], root)
+        assert not Hasher.verify_inclusion(leaves[i], i, n, proof + [leaves[other]], root)
+
+    def test_tree_size_is_only_as_trusted_as_the_root(self) -> None:
+        # RFC 9162 paths don't bind tree_size on their own: leaf 0's path in a
+        # 4-leaf tree also checks out against the same root at size 3. That's
+        # fine because the root already fixes the tree, but it means the
+        # (root, tree_size) pair must come from one trusted checkpoint.
+        leaves = [hashlib.sha256(bytes([i])).hexdigest() for i in range(4)]
+        root = Hasher.compute_merkle_root(leaves)
+        proof = Hasher.inclusion_proof(leaves, 0)
+        assert Hasher.verify_inclusion(leaves[0], 0, 4, proof, root)
+        assert Hasher.verify_inclusion(leaves[0], 0, 3, proof, root)
+        assert not Hasher.verify_inclusion(leaves[0], 0, 5, proof, root)
+
+    @given(content_lists, st.data())
+    def test_record_inclusion_recomputes_the_leaf(
+        self, contents_: list[str], data: st.DataObject
+    ) -> None:
+        records = [SampleRecord(data=c) for c in contents_]
+        root = Hasher().hash_batch(records)
+        hashes = [r.record_hash for r in records]
+        i = data.draw(st.integers(0, len(records) - 1))
+        proof = Hasher.inclusion_proof(hashes, i)
+        assert Hasher.verify_record_inclusion(records[i], i, len(records), proof, root)
+        new = data.draw(contents)
+        assume(new != records[i].data)
+        records[i].data = new  # stored record_hash left as it was
+        assert Hasher.verify_inclusion(records[i].record_hash, i, len(records), proof, root)
+        assert not Hasher.verify_record_inclusion(records[i], i, len(records), proof, root)
+
+    @given(st.lists(digests, min_size=1, max_size=8), st.data())
+    def test_verify_inclusion_never_raises(self, leaves: list[str], data: st.DataObject) -> None:
+        junk = st.one_of(st.text(max_size=70), st.integers(), st.none())
+        Hasher.verify_inclusion(
+            data.draw(st.one_of(digests, junk)),
+            data.draw(st.one_of(st.integers(-3, 10), junk)),
+            data.draw(st.one_of(st.integers(-3, 10), junk)),
+            data.draw(st.lists(st.one_of(digests, junk), max_size=5)),
+            data.draw(st.one_of(digests, junk)),
+        )

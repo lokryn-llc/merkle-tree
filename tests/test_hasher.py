@@ -2,9 +2,15 @@
 
 import hashlib
 
-from merkle_tree import HashableRecord, Hasher
+import pytest
 
-from .conftest import ComplexRecord, SampleRecord
+from merkle_tree import GENESIS, HashableRecord, Hasher
+
+from .conftest import HISTORY_HASH, ComplexRecord, SampleRecord
+
+
+def node(left: str, right: str) -> str:
+    return hashlib.sha256(b"\x01" + bytes.fromhex(left) + bytes.fromhex(right)).hexdigest()
 
 
 class TestHashableRecordProtocol:
@@ -43,20 +49,27 @@ class TestHasherInitialization:
 
     def test_initialization_with_last_hash(self, hasher_with_history: Hasher) -> None:
         """Hasher can be initialized with existing chain hash."""
-        assert hasher_with_history.last_hash == "abc123def456"
+        assert hasher_with_history.last_hash == HISTORY_HASH
 
     def test_set_last_hash(self, hasher: Hasher) -> None:
         """set_last_hash updates the chain state."""
-        hasher.set_last_hash("new_hash_value")
-        assert hasher.last_hash == "new_hash_value"
+        hasher.set_last_hash("f" * 64)
+        assert hasher.last_hash == "f" * 64
+
+    @pytest.mark.parametrize("bad", ["new_hash_value", "F" * 64, "f" * 63, GENESIS + "0"])
+    def test_set_last_hash_rejects_non_digests(self, hasher: Hasher, bad: str) -> None:
+        with pytest.raises(ValueError):
+            hasher.set_last_hash(bad)
+        with pytest.raises(ValueError):
+            Hasher(last_hash=bad)
 
     def test_set_last_hash_empty_resets_first_record_flag(self, hasher: Hasher) -> None:
         """Setting empty last_hash resets to first record behavior."""
-        hasher.set_last_hash("some_hash")
+        hasher.set_last_hash("e" * 64)
         hasher.set_last_hash("")
         record = SampleRecord(data="test")
         hasher.hash_record(record)
-        assert record.prev_hash == record.record_hash
+        assert record.prev_hash == GENESIS
 
 
 class TestHashRecord:
@@ -78,17 +91,19 @@ class TestHashRecord:
     def test_hash_record_computes_correct_hash(
         self, hasher: Hasher, sample_record: SampleRecord
     ) -> None:
-        """hash_record computes the correct SHA256 hash."""
-        expected = hashlib.sha256(sample_record.get_hash_content()).hexdigest()
+        """hash_record computes SHA-256(0x00 || prev || content)."""
+        expected = hashlib.sha256(
+            b"\x00" + bytes(32) + sample_record.get_hash_content()
+        ).hexdigest()
         result = hasher.hash_record(sample_record)
         assert result == expected
 
-    def test_first_record_prev_hash_equals_record_hash(
+    def test_first_record_links_to_genesis(
         self, hasher: Hasher, sample_record: SampleRecord
     ) -> None:
-        """First record's prev_hash should equal its record_hash."""
+        """First record's prev_hash is GENESIS (32 zero bytes)."""
         hasher.hash_record(sample_record)
-        assert sample_record.prev_hash == sample_record.record_hash
+        assert sample_record.prev_hash == GENESIS == "0" * 64
 
     def test_second_record_links_to_first(self, hasher: Hasher) -> None:
         """Second record's prev_hash should be first record's hash."""
@@ -113,7 +128,7 @@ class TestHashRecord:
         """Record links to existing chain when hasher has history."""
         record = SampleRecord(data="new record")
         hasher_with_history.hash_record(record)
-        assert record.prev_hash == "abc123def456"
+        assert record.prev_hash == HISTORY_HASH
 
     def test_last_hash_updates_after_hashing(
         self, hasher: Hasher, sample_record: SampleRecord
@@ -239,7 +254,7 @@ class TestComputeMerkleRoot:
         """Two hashes are combined correctly."""
         h1 = "a" * 64
         h2 = "b" * 64
-        expected = hashlib.sha256((h1 + h2).encode()).hexdigest()
+        expected = node(h1, h2)
         assert Hasher.compute_merkle_root([h1, h2]) == expected
 
     def test_power_of_two_hashes(self) -> None:
@@ -277,9 +292,7 @@ class TestComputeMerkleRoot:
         h3 = hashlib.sha256(b"leaf3").hexdigest()
         h4 = hashlib.sha256(b"leaf4").hexdigest()
 
-        level1_left = hashlib.sha256((h1 + h2).encode()).hexdigest()
-        level1_right = hashlib.sha256((h3 + h4).encode()).hexdigest()
-        expected_root = hashlib.sha256((level1_left + level1_right).encode()).hexdigest()
+        expected_root = node(node(h1, h2), node(h3, h4))
 
         result = Hasher.compute_merkle_root([h1, h2, h3, h4])
         assert result == expected_root
@@ -332,10 +345,13 @@ class TestVerifyChain:
         records[2].prev_hash = "tampered_hash"
         valid, breaks = Hasher.verify_chain(records)
         assert valid is False
-        assert len(breaks) == 1
-        assert breaks[0]["record_index"] == 2
-        assert breaks[0]["expected_prev_hash"] == records[1].record_hash
-        assert breaks[0]["actual_prev_hash"] == "tampered_hash"
+        # prev_hash is inside the hash, so the record's own hash breaks too.
+        assert [(b["record_index"], b["reason"]) for b in breaks] == [
+            (2, "content_mismatch"),
+            (2, "prev_hash_mismatch"),
+        ]
+        assert breaks[1]["expected_prev_hash"] == records[1].record_hash
+        assert breaks[1]["actual_prev_hash"] == "tampered_hash"
 
     def test_multiple_breaks(self, hasher: Hasher) -> None:
         """Multiple chain breaks are all detected."""
@@ -346,7 +362,7 @@ class TestVerifyChain:
         records[1].prev_hash = "tampered1"
         records[3].prev_hash = "tampered2"
 
-        valid, breaks = Hasher.verify_chain(records)
+        valid, breaks = Hasher.verify_chain(records, verify_content=False)
         assert valid is False
         assert len(breaks) == 2
         assert breaks[0]["record_index"] == 1
@@ -461,7 +477,7 @@ class TestEdgeCases:
         """Empty data is handled correctly."""
         record = SampleRecord(data="")
         result = hasher.hash_record(record)
-        expected = hashlib.sha256(b"").hexdigest()
+        expected = hashlib.sha256(b"\x00" + bytes(32)).hexdigest()
         assert result == expected
 
     def test_large_batch(self, hasher: Hasher) -> None:

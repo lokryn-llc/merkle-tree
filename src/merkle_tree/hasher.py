@@ -1,4 +1,21 @@
-"""SHA256 hashing, Merkle tree computation, and hash chain management."""
+"""SHA-256 hash chains, Merkle trees and inclusion proofs (hash format 1).
+
+Format 1:
+
+* ``record_hash = SHA-256(0x00 || prev_hash || content)``, where ``prev_hash``
+  is the 32 raw bytes of the previous record's hash (``GENESIS``, 32 zero
+  bytes, for the first record) and ``content`` is ``get_hash_content()``.
+  Binding ``prev_hash`` into the hash makes each record commit to the whole
+  history before it, so the chain head pins the entire log.
+* Merkle interior node ``= SHA-256(0x01 || left || right)`` over raw 32-byte
+  children. The 0x00/0x01 prefixes separate leaves from nodes (RFC 9162
+  section 2.1.1), so an interior node can't be passed off as a leaf.
+* Tree shape is RFC 9162's left-complete tree: split at the largest power of
+  two smaller than n. A single leaf is its own root; an empty tree has root
+  ``""``.
+
+Hashes are lowercase 64-character hex strings throughout the API.
+"""
 
 import hashlib
 import re
@@ -9,58 +26,93 @@ from .protocols import HashableRecord
 
 T = TypeVar("T", bound=HashableRecord)
 
+HASH_FORMAT = 1
+"""Version of the hashing scheme described in this module's docstring."""
+
+GENESIS = "0" * 64
+"""``prev_hash`` of the first record in a chain."""
+
+_LEAF_PREFIX = b"\x00"
+_NODE_PREFIX = b"\x01"
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 
 
-def _require_hex_digests(hashes: list[str]) -> None:
-    # Nodes are built by concatenating hex strings, so anything other than a
-    # fixed-width digest makes concatenation ambiguous: ["ab", "c"] and
-    # ["a", "bc"] would produce the same root.
-    for i, h in enumerate(hashes):
-        if not isinstance(h, str) or not _HEX64.fullmatch(h):
-            raise ValueError(
-                f"hashes[{i}] is not a lowercase 64-character hex SHA-256 digest: {h!r}"
-            )
+def _require_digest(value: object, name: str) -> bytes:
+    if not isinstance(value, str) or not _HEX64.fullmatch(value):
+        raise ValueError(f"{name} is not a lowercase 64-character hex SHA-256 digest: {value!r}")
+    return bytes.fromhex(value)
+
+
+def _node(left: bytes, right: bytes) -> bytes:
+    return hashlib.sha256(_NODE_PREFIX + left + right).digest()
+
+
+def _split(n: int) -> int:
+    """Largest power of two strictly less than n (n >= 2)."""
+    return 1 << ((n - 1).bit_length() - 1)
+
+
+def _root(leaves: list[bytes]) -> bytes:
+    # Bottom-up, carrying an unpaired last node up a level. This builds the
+    # same left-complete tree as the recursive RFC 9162 definition.
+    level = leaves
+    while len(level) > 1:
+        nxt = [_node(level[i], level[i + 1]) for i in range(0, len(level) - 1, 2)]
+        if len(level) % 2:
+            nxt.append(level[-1])
+        level = nxt
+    return level[0]
 
 
 class Hasher:
-    """Manages record hashing, hash chains, and Merkle tree computation."""
+    """Hashes records into a chain and computes and verifies Merkle trees."""
 
     def __init__(self, last_hash: str = "") -> None:
-        self._last_hash: str = last_hash
-        self._is_first_record: bool = last_hash == ""
+        self._last_hash = ""
+        self.set_last_hash(last_hash)
 
     @property
     def last_hash(self) -> str:
+        """``record_hash`` of the most recent record, or ``""`` before the first."""
         return self._last_hash
 
     def set_last_hash(self, last_hash: str) -> None:
+        """Continue an existing chain from ``last_hash`` (``""`` starts a new chain)."""
+        if last_hash != "":
+            _require_digest(last_hash, "last_hash")
         self._last_hash = last_hash
-        self._is_first_record = last_hash == ""
+
+    @staticmethod
+    def leaf_hash(prev_hash: str, content: bytes) -> str:
+        """``SHA-256(0x00 || prev_hash || content)`` as hex."""
+        prev = _require_digest(prev_hash, "prev_hash")
+        return hashlib.sha256(_LEAF_PREFIX + prev + content).hexdigest()
+
+    @staticmethod
+    def content_hash(record: HashableRecord) -> str:
+        """Recompute a record's hash from its stored ``prev_hash`` and current content."""
+        return Hasher.leaf_hash(record.prev_hash, record.get_hash_content())
 
     def hash_record(self, record: T) -> str:
-        """Hash a record and link it to the chain."""
-        content = record.get_hash_content()
-        record_hash = hashlib.sha256(content).hexdigest()
+        """Link a record to the chain: set its ``prev_hash`` and ``record_hash``."""
+        prev = self._last_hash or GENESIS
+        record_hash = Hasher.leaf_hash(prev, record.get_hash_content())
+        record.prev_hash = prev
         record.record_hash = record_hash
-
-        if self._is_first_record:
-            record.prev_hash = record_hash
-            self._is_first_record = False
-        else:
-            record.prev_hash = self._last_hash
-
         self._last_hash = record_hash
         return record_hash
 
     def hash_batch(self, records: list[T]) -> str:
-        """Hash a batch and compute Merkle root."""
+        """Hash a batch into the chain and return its Merkle root.
+
+        Sets ``batch_id`` and ``batch_sequence`` on every record and
+        ``batch_merkle_root`` on the last one.
+        """
         if not records:
             return ""
 
         batch_id = str(uuid.uuid4())
         hashes: list[str] = []
-
         for i, record in enumerate(records):
             record.batch_id = batch_id
             record.batch_sequence = i
@@ -72,64 +124,116 @@ class Hasher:
 
     @staticmethod
     def compute_merkle_root(hashes: list[str]) -> str:
-        """Compute Merkle root from a list of hashes.
-
-        Each hash must be a lowercase 64-character hex SHA-256 digest, as
-        returned by ``hash_record`` or ``content_hash``; anything else raises
-        ``ValueError``.
-        """
+        """Merkle root of leaf hashes (``record_hash`` values); ``""`` if empty."""
         if not hashes:
             return ""
-        _require_hex_digests(hashes)
-        if len(hashes) == 1:
-            return hashes[0]
-
-        current_level = list(hashes)
-        while len(current_level) > 1:
-            next_level: list[str] = []
-            for i in range(0, len(current_level), 2):
-                if i + 1 < len(current_level):
-                    combined = current_level[i] + current_level[i + 1]
-                    next_level.append(hashlib.sha256(combined.encode()).hexdigest())
-                else:
-                    next_level.append(current_level[i])
-            current_level = next_level
-        return current_level[0]
+        leaves = [_require_digest(h, f"hashes[{i}]") for i, h in enumerate(hashes)]
+        return _root(leaves).hex()
 
     @staticmethod
-    def content_hash(record: HashableRecord) -> str:
-        """Recompute the SHA-256 of a record's current content."""
-        return hashlib.sha256(record.get_hash_content()).hexdigest()
+    def inclusion_proof(hashes: list[str], index: int) -> list[str]:
+        """Audit path proving ``hashes[index]`` is in the tree over ``hashes``.
+
+        The path is ordered leaf to root, as in RFC 9162 section 2.1.3.1. Give
+        it to a verifier with the leaf, ``index``, ``len(hashes)`` and the root.
+        """
+        if not 0 <= index < len(hashes):
+            raise IndexError(f"index {index} out of range for {len(hashes)} leaves")
+        leaves = [_require_digest(h, f"hashes[{i}]") for i, h in enumerate(hashes)]
+
+        path: list[bytes] = []
+        lo, hi, m = 0, len(leaves), index
+        # Walk root to leaf, collecting the sibling subtree at each split.
+        while hi - lo > 1:
+            k = _split(hi - lo)
+            if m < k:
+                path.append(_root(leaves[lo + k : hi]))
+                hi = lo + k
+            else:
+                path.append(_root(leaves[lo : lo + k]))
+                lo, m = lo + k, m - k
+        return [p.hex() for p in reversed(path)]
+
+    @staticmethod
+    def verify_inclusion(
+        leaf_hash: str, index: int, tree_size: int, proof: list[str], root: str
+    ) -> bool:
+        """Check an inclusion proof (RFC 9162 section 2.1.3.2). Never raises on bad input.
+
+        ``root`` and ``tree_size`` must come from the same trusted checkpoint:
+        a path can also verify against the same root at a different size.
+        """
+        try:
+            leaf = _require_digest(leaf_hash, "leaf_hash")
+            expected = _require_digest(root, "root")
+            path = [_require_digest(p, "proof") for p in proof]
+        except ValueError:
+            return False
+        if not isinstance(index, int) or not isinstance(tree_size, int):
+            return False
+        if not 0 <= index < tree_size:
+            return False
+
+        fn, sn, r = index, tree_size - 1, leaf
+        for p in path:
+            if sn == 0:
+                return False
+            if fn & 1 or fn == sn:
+                r = _node(p, r)
+                if not fn & 1:
+                    while fn and not fn & 1:
+                        fn >>= 1
+                        sn >>= 1
+            else:
+                r = _node(r, p)
+            fn >>= 1
+            sn >>= 1
+        return sn == 0 and r == expected
+
+    @staticmethod
+    def verify_record_inclusion(
+        record: HashableRecord, index: int, tree_size: int, proof: list[str], root: str
+    ) -> bool:
+        """Check that ``record``, as it is now, is leaf ``index`` of the tree with ``root``.
+
+        Prefer this to ``verify_inclusion`` when you have the record: the leaf
+        hash is recomputed from its content and ``prev_hash`` rather than
+        trusted from its stored ``record_hash``.
+        """
+        try:
+            leaf = Hasher.content_hash(record)
+        except ValueError:
+            return False
+        return Hasher.verify_inclusion(leaf, index, tree_size, proof, root)
 
     @staticmethod
     def verify_chain(
-        records: list[T], verify_content: bool = True, anchor: str | None = None
+        records: list[T], verify_content: bool = True, anchor: str = GENESIS
     ) -> tuple[bool, list[dict]]:
-        """Verify hash chain continuity and, by default, each record's content.
+        """Verify hash chain links and, by default, each record's hash.
 
         Every break has a ``reason``:
 
-        * ``"content_mismatch"``: the record's content no longer hashes to its
-          stored ``record_hash`` (the record was edited after hashing).
+        * ``"content_mismatch"``: the record no longer hashes to its stored
+          ``record_hash`` (its content or ``prev_hash`` was edited).
         * ``"prev_hash_mismatch"``: ``prev_hash`` does not point at the previous
-          record's ``record_hash`` (a record was removed, reordered or inserted).
+          record's ``record_hash`` (or at ``anchor`` for the first record).
 
-        Pass ``verify_content=False`` to check only the links, which was the
-        only check before 0.2.0.
+        ``anchor`` is what the first record must link to: ``GENESIS`` for a
+        whole chain, or the ``record_hash`` a segment continues from.
 
-        ``anchor`` is the ``record_hash`` the first record must link to. Pass
-        it when verifying a segment that continues an earlier chain (a
-        ``Hasher(last_hash=...)`` resume), or to detect records removed from
-        the front of a chain. Without it, the first record must be a genesis
-        record, whose ``prev_hash`` equals its own ``record_hash``.
+        Because each hash covers the one before it, a writer who edits,
+        removes or reorders records and then rehashes everything after can
+        pass this check; the chain head (``last_hash``) changes, though, so
+        compare it with a copy kept somewhere the writer can't modify.
         """
-        if not records:
-            return True, []
-
         breaks: list[dict] = []
         for i, record in enumerate(records):
             if verify_content:
-                actual = Hasher.content_hash(record)
+                try:
+                    actual = Hasher.content_hash(record)
+                except ValueError:
+                    actual = ""
                 if actual != record.record_hash:
                     breaks.append(
                         {
@@ -139,12 +243,7 @@ class Hasher:
                             "actual_record_hash": actual,
                         }
                     )
-            if i > 0:
-                expected = records[i - 1].record_hash
-            elif anchor is not None:
-                expected = anchor
-            else:
-                expected = record.record_hash
+            expected = anchor if i == 0 else records[i - 1].record_hash
             if record.prev_hash != expected:
                 breaks.append(
                     {
@@ -158,11 +257,11 @@ class Hasher:
 
     @staticmethod
     def verify_batch(records: list[T]) -> tuple[bool, str, str]:
-        """Verify a batch's Merkle root against the records' current content.
+        """Verify a batch's stored Merkle root against its records' current hashes.
 
-        The computed root is built from freshly recomputed content hashes, so
-        editing any record's content (even without touching its stored
-        ``record_hash``) makes the batch fail verification.
+        Returns ``(ok, stored_root, computed_root)``. The computed root uses
+        hashes recomputed from content, and every stored ``record_hash`` must
+        match its record too.
         """
         if not records:
             return True, "", ""
@@ -173,9 +272,10 @@ class Hasher:
                 stored_root = record.batch_merkle_root
                 break
 
-        hashes = [Hasher.content_hash(r) for r in records]
+        try:
+            hashes = [Hasher.content_hash(r) for r in records]
+        except ValueError:
+            return False, stored_root, ""
         computed_root = Hasher.compute_merkle_root(hashes)
-        # A stored record_hash that no longer matches its content is tampering
-        # too, even when the root itself still lines up.
         stored_hashes_ok = all(r.record_hash == h for r, h in zip(records, hashes, strict=True))
         return stored_root == computed_root and stored_hashes_ok, stored_root, computed_root

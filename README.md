@@ -5,7 +5,8 @@ Merkle tree and hash chain utilities for immutable audit logs.
 ## Features
 
 - **Hash Chaining**: Link records together with SHA-256 hashes to create tamper-evident chains
-- **Merkle Trees**: Compute Merkle roots for efficient batch verification
+- **Merkle Trees**: RFC 9162 (Certificate Transparency) trees with leaf/node domain separation
+- **Inclusion Proofs**: Prove one record is in a batch with a logarithmic-size proof
 - **Batch Processing**: Process multiple records as a batch with automatic sequencing
 - **Chain Verification**: Detect tampering by verifying hash chain integrity
 - **Protocol-Based**: Flexible design using Python protocols for easy integration
@@ -77,8 +78,9 @@ hasher.hash_record(entry1)
 hasher.hash_record(entry2)
 
 # Records are now chained
-print(entry1.record_hash)  # SHA-256 hash of entry1
-print(entry2.prev_hash)    # Points to entry1's hash
+print(entry1.prev_hash)    # GENESIS (64 zeros)
+print(entry1.record_hash)  # covers GENESIS + entry1's content
+print(entry2.prev_hash)    # entry1's hash, which entry2's hash covers
 ```
 
 ### 3. Process Batches with Merkle Roots
@@ -121,8 +123,8 @@ A protocol defining the interface for hashable records:
 
 | Attribute | Type | Description |
 |-----------|------|-------------|
-| `record_hash` | `str` | SHA-256 hash of this record's content |
-| `prev_hash` | `str` | Hash of the previous record in the chain |
+| `record_hash` | `str` | `SHA-256(0x00 \|\| prev_hash \|\| content)` as hex |
+| `prev_hash` | `str` | `record_hash` of the previous record (`GENESIS` for the first) |
 | `batch_id` | `str` | UUID identifying the batch this record belongs to |
 | `batch_sequence` | `int` | Zero-indexed position within the batch |
 | `batch_merkle_root` | `str` | Merkle root (set only on the last record of a batch) |
@@ -139,7 +141,7 @@ A protocol defining the interface for hashable records:
 Hasher(last_hash: str = "")
 ```
 
-Create a new hasher. Optionally provide the last hash from an existing chain to continue it.
+Create a new hasher. Optionally provide the last hash from an existing chain to continue it (must be a lowercase 64-char hex digest).
 
 #### Properties
 
@@ -154,9 +156,13 @@ Create a new hasher. Optionally provide the last hash from an existing chain to 
 | `set_last_hash(last_hash: str)` | `None` | Update the chain state |
 | `hash_record(record: T)` | `str` | Hash a record and link it to the chain |
 | `hash_batch(records: list[T])` | `str` | Hash a batch and compute Merkle root |
-| `compute_merkle_root(hashes: list[str])` | `str` | Static: compute Merkle root from lowercase 64-char hex digests (`ValueError` otherwise) |
-| `content_hash(record)` | `str` | Static: recompute the SHA-256 of a record's current content |
-| `verify_chain(records: list[T], verify_content=True, anchor=None)` | `tuple[bool, list[dict]]` | Static: recompute each record's hash and check the links. Each break has a `reason` (`content_mismatch` or `prev_hash_mismatch`). `anchor` is the hash the first record must link to, for verifying a segment that continues an earlier chain |
+| `compute_merkle_root(hashes: list[str])` | `str` | Static: Merkle root of leaf hashes (lowercase 64-char hex; `ValueError` otherwise) |
+| `inclusion_proof(hashes, index)` | `list[str]` | Static: RFC 9162 audit path for `hashes[index]` |
+| `verify_inclusion(leaf_hash, index, tree_size, proof, root)` | `bool` | Static: check an audit path for a trusted leaf hash |
+| `verify_record_inclusion(record, index, tree_size, proof, root)` | `bool` | Static: same, recomputing the leaf from the record |
+| `leaf_hash(prev_hash, content)` | `str` | Static: `SHA-256(0x00 \|\| prev_hash \|\| content)` |
+| `content_hash(record)` | `str` | Static: recompute a record's hash from its stored `prev_hash` and current content |
+| `verify_chain(records: list[T], verify_content=True, anchor=GENESIS)` | `tuple[bool, list[dict]]` | Static: recompute each record's hash and check the links. Each break has a `reason` (`content_mismatch` or `prev_hash_mismatch`). `anchor` is the hash the first record must link to: `GENESIS` for a whole chain, or the hash a segment continues from |
 | `verify_batch(records: list[T])` | `tuple[bool, str, str]` | Static: recompute the Merkle root from current content and compare it with the stored root |
 
 ## Flexible Record Types
@@ -203,72 +209,97 @@ The `get_hash_content()` method gives you full control over what data contribute
 
 ## How It Works
 
+This is hash format 1 (`merkle_tree.HASH_FORMAT`). Format 0 (0.1.x) hashed
+content only; see the CHANGELOG before upgrading.
+
 ### Hash Chaining
 
-Each record's `prev_hash` points to the previous record's `record_hash`, forming a chain:
+Each record's hash covers the previous record's hash, so every record commits
+to the entire history before it:
 
 ```
-Record 1          Record 2          Record 3
-┌─────────────┐   ┌─────────────┐   ┌─────────────┐
-│ record_hash │◄──│ prev_hash   │   │             │
-│     A       │   │     A       │◄──│ prev_hash   │
-│             │   │ record_hash │   │     B       │
-│ prev_hash   │   │     B       │   │ record_hash │
-│     A*      │   │             │   │     C       │
-└─────────────┘   └─────────────┘   └─────────────┘
-
-* First record: prev_hash = record_hash
+record_hash = SHA-256(0x00 || prev_hash || content)
 ```
+
+`prev_hash` is the previous record's `record_hash` as 32 raw bytes, or
+`GENESIS` (32 zero bytes) for the first record. `content` is
+`get_hash_content()`.
+
+```
+Record 1               Record 2               Record 3
+┌──────────────────┐   ┌──────────────────┐   ┌──────────────────┐
+│ prev_hash  0…0   │   │ prev_hash  A     │   │ prev_hash  B     │
+│ record_hash A ───┼──►│ record_hash B ───┼──►│ record_hash C    │
+└──────────────────┘   └──────────────────┘   └──────────────────┘
+```
+
+Because of that, `last_hash` (the chain head) pins the whole log: change,
+remove, reorder or insert any record and the head changes.
 
 ### Merkle Tree
 
-Batch processing computes a Merkle root for efficient verification:
+A batch's Merkle root is built over its records' `record_hash` values using
+the RFC 9162 (Certificate Transparency) tree:
 
 ```
-                    Root
+                    Root = SHA-256(0x01 || H(AB) || H(CD))
                    /    \
-                  /      \
-               H(AB)    H(CD)
+               H(AB)    H(CD)        H(AB) = SHA-256(0x01 || A || B)
                /  \      /  \
-              A    B    C    D
-
-A, B, C, D = record hashes
-H(AB) = SHA-256(A + B)
-Root = SHA-256(H(AB) + H(CD))
+              A    B    C    D       A, B, C, D = record hashes
 ```
 
-For odd numbers of hashes, the last hash is carried up unchanged.
+The 0x00 (leaf) and 0x01 (node) prefixes mean a record can never hash to an
+interior node. For sizes that aren't a power of two, the tree splits at the
+largest power of two below the size (so `[A, B, C]` is `H(H(AB), C)`). Above
+the leaves, the tree is byte-for-byte RFC 9162; `tests/test_vectors.py`
+checks it against the Certificate Transparency reference vectors.
+
+### Inclusion Proofs
+
+Prove one record is in a batch without handing over the rest:
+
+```python
+hashes = [e.record_hash for e in entries]
+root = Hasher.compute_merkle_root(hashes)
+
+proof = Hasher.inclusion_proof(hashes, index=1)  # list of sibling hashes
+
+# The verifier needs the record, its index, the batch size and the root.
+assert Hasher.verify_record_inclusion(entries[1], 1, len(hashes), proof, root)
+```
+
+A proof is at most `ceil(log2(n))` hashes (17 for a 100,000-record batch).
+`verify_record_inclusion` recomputes the leaf from the record's content and
+`prev_hash`; `verify_inclusion` takes a leaf hash you already trust. Take the
+root and the batch size from the same trusted place: a proof can also check
+out against the same root at a different size.
 
 ## Security model
 
-What verification catches:
+What verification catches on its own:
 
-- **Edited records.** Both verify functions recompute hashes from
-  `get_hash_content()`, so changing a record after it was hashed is reported
-  as `content_mismatch` (and fails `verify_batch`).
-- **Removed, inserted or reordered records**, as long as the following
-  record's `prev_hash` was not rewritten too (`prev_hash_mismatch`).
+- **Edited records.** Both verify functions recompute hashes from the
+  record's content and `prev_hash`, so an edit is a `content_mismatch`.
+- **Removed, inserted, reordered or relinked records**, unless every record
+  after the change is rehashed too.
 
-What it does not catch on its own:
+What it can't catch on its own: someone with write access who changes a
+record and rehashes everything after it (and recomputes the batch roots)
+produces a log that verifies. No keyless scheme can prevent that. What this
+format guarantees is that doing so changes the chain head and every affected
+batch root.
 
-- A record's hash covers only its own content, not `prev_hash`. Someone who
-  can write to the log can delete a record, fix the next `prev_hash`, and
-  recompute the stored Merkle root, and verification will pass.
-- For the same reason, two consecutive records with identical content have
-  identical hashes, and deleting one of them needs no other edit.
-- `last_hash` is the hash of the last record's content only, so anchoring it
-  pins the last record, not the history before it. Anchor each batch's
-  Merkle root instead.
-- Leaves and interior nodes are hashed the same way, so a Merkle root alone
-  does not tell you how many leaves it covers. Anchor the record count with
-  the root.
+So keep a copy of the chain head, or of each batch's Merkle root and record
+count, somewhere the log writer can't modify (a separate system, a signed
+timestamp, a WORM bucket, or a transparency log) and compare against it:
 
-`tests/test_adversarial.py` has a test for each of these.
+```python
+ok, breaks = Hasher.verify_chain(records)
+ok = ok and records[-1].record_hash == trusted_head
+```
 
-To make that detectable, store the latest `last_hash` or each batch's Merkle
-root somewhere the log writer cannot modify: a separate system, a signed
-timestamp, a WORM bucket, or a transparency log. Then compare against it when
-verifying.
+`tests/test_adversarial.py` has a test for each attack above.
 
 ## Continuing an Existing Chain
 

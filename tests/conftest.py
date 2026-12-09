@@ -6,6 +6,8 @@ import pytest
 
 from merkle_tree import Hasher
 
+HISTORY_HASH = "abc123def456" + "0" * 52
+
 
 @dataclass
 class SampleRecord:
@@ -50,7 +52,7 @@ def hasher() -> Hasher:
 @pytest.fixture
 def hasher_with_history() -> Hasher:
     """Return a Hasher with an existing chain."""
-    return Hasher(last_hash="abc123def456")
+    return Hasher(last_hash=HISTORY_HASH)
 
 
 @pytest.fixture
