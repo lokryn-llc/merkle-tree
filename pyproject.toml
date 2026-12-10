@@ -1,6 +1,6 @@
 [project]
 name = "lokryn-merkle-tree"
-version = "0.2.0"
+version = "0.2.1"
 description = "Merkle tree and hash chain utilities for immutable audit logs"
 readme = "README.md"
 license = "MIT"
@@ -13,13 +13,15 @@ classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Typing :: Typed",
     "Topic :: Security :: Cryptography",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
-requires-python = ">=3.12"
+requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
@@ -49,7 +51,7 @@ dev-dependencies = [
 ]
 
 [tool.ruff]
-target-version = "py312"
+target-version = "py310"
 line-length = 100
 
 [tool.ruff.lint]

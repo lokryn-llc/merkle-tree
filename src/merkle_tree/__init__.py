@@ -4,7 +4,7 @@ from .checkpoint import Checkpoint, CheckpointError, Signer, Verifier, open_chec
 from .hasher import GENESIS, HASH_FORMAT, Hasher
 from .protocols import HashableRecord
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 __all__ = [
     "GENESIS",
     "HASH_FORMAT",
