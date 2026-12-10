@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-10
+
+### Changed
+
+- Supports Python 3.10 and 3.11 (was 3.12+). No code changes were needed; CI
+  now tests 3.10 to 3.13. This lets lokryn-mcp-log, which supports 3.10, depend
+  on it for its tamper-evident `LedgerSink`.
+
 ## [0.2.0] - 2026-12-09
 
 ### Hash format 1 (breaking)
